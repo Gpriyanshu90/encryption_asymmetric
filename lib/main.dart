@@ -1,5 +1,6 @@
 import 'dart:math';
 import 'dart:typed_data';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:pointycastle/export.dart' as pc;
@@ -42,12 +43,12 @@ class _RsaEncryptionPageState extends State<RsaEncryptionPage> {
     keyPair = _generateRSAKeyPair();
   }
 
-  // 🔑 RSA KEY GENERATION
+  // 🔑 RSA KEY GENERATION (2048-bit)
   pc.AsymmetricKeyPair<pc.RSAPublicKey, pc.RSAPrivateKey> _generateRSAKeyPair() {
     final secureRandom = pc.FortunaRandom();
 
     final random = Random.secure();
-    final seeds = List<int>.generate(32, (_) => random.nextInt(255));
+    final seeds = List<int>.generate(32, (_) => random.nextInt(256));
     secureRandom.seed(pc.KeyParameter(Uint8List.fromList(seeds)));
 
     final rsaParams = pc.RSAKeyGeneratorParameters(
@@ -58,9 +59,7 @@ class _RsaEncryptionPageState extends State<RsaEncryptionPage> {
 
     final params = pc.ParametersWithRandom(rsaParams, secureRandom);
 
-    final keyGenerator = pc.RSAKeyGenerator();
-    keyGenerator.init(params);
-
+    final keyGenerator = pc.RSAKeyGenerator()..init(params);
     final pair = keyGenerator.generateKeyPair();
 
     return pc.AsymmetricKeyPair<pc.RSAPublicKey, pc.RSAPrivateKey>(
@@ -69,27 +68,27 @@ class _RsaEncryptionPageState extends State<RsaEncryptionPage> {
     );
   }
 
-  // 🔐 RSA ENCRYPT
+  // 🔐 RSA ENCRYPT (UTF-8 + OAEP SHA-256)
   Uint8List rsaEncrypt(String text) {
-    final encryptor = pc.OAEPEncoding(pc.RSAEngine())
+    final encryptor = pc.OAEPEncoding.withSHA256(pc.RSAEngine())
       ..init(
         true,
         pc.PublicKeyParameter<pc.RSAPublicKey>(keyPair.publicKey),
       );
 
-    return encryptor.process(Uint8List.fromList(text.codeUnits));
+    return encryptor.process(Uint8List.fromList(utf8.encode(text)));
   }
 
   // 🔓 RSA DECRYPT
   String rsaDecrypt(Uint8List cipherText) {
-    final decryptor = pc.OAEPEncoding(pc.RSAEngine())
+    final decryptor = pc.OAEPEncoding.withSHA256(pc.RSAEngine())
       ..init(
         false,
         pc.PrivateKeyParameter<pc.RSAPrivateKey>(keyPair.privateKey),
       );
 
-    final decrypted = decryptor.process(cipherText);
-    return String.fromCharCodes(decrypted);
+    final decryptedBytes = decryptor.process(cipherText);
+    return utf8.decode(decryptedBytes);
   }
 
   @override
@@ -112,11 +111,13 @@ class _RsaEncryptionPageState extends State<RsaEncryptionPage> {
             ),
             const SizedBox(height: 20),
 
+            // ENCRYPT
             ElevatedButton(
               onPressed: () {
                 encryptedBytes = rsaEncrypt(controller.text);
                 setState(() {
-                  encryptedText = encryptedBytes.toString();
+                  encryptedText = base64Encode(encryptedBytes!);
+                  decryptedText = "";
                 });
               },
               child: const Text("Encrypt"),
@@ -124,11 +125,13 @@ class _RsaEncryptionPageState extends State<RsaEncryptionPage> {
 
             const SizedBox(height: 10),
 
+            // DECRYPT
             ElevatedButton(
               onPressed: encryptedBytes == null
                   ? null
                   : () {
-                final result = rsaDecrypt(encryptedBytes!);
+                final bytes = base64Decode(encryptedText);
+                final result = rsaDecrypt(bytes);
                 setState(() {
                   decryptedText = result;
                 });
@@ -138,15 +141,21 @@ class _RsaEncryptionPageState extends State<RsaEncryptionPage> {
 
             const SizedBox(height: 20),
 
-            const Text("Encrypted Text:"),
-            Text(encryptedText, style: const TextStyle(fontSize: 12)),
+            const Text("Encrypted Text (Base64):"),
+            SelectableText(
+              encryptedText,
+              style: const TextStyle(fontSize: 12),
+            ),
 
             const SizedBox(height: 10),
 
             const Text("Decrypted Text:"),
             Text(
               decryptedText,
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+              ),
             ),
           ],
         ),
